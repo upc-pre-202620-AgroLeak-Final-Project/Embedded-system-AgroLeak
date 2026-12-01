@@ -1,0 +1,13 @@
+APP_NAME = "AgroLeak Edge"
+APP_VERSION = "1.0.0"
+
+SIMULATION_MODE = True
+
+CAMERA_URL = "http://192.168.1.100"
+BACKEND_URL = "http://localhost:8081/api/v1"
+
+LEAK_THRESHOLD = 20.0
+CONFIRMATION_READINGS = 3
+
+CAPTURES_DIR = "captures"
+MODELS_DIR = "models"
