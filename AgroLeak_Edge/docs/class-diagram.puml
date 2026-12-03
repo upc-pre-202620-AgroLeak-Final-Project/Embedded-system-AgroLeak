@@ -1,1 +1,511 @@
 
+@startuml AgroLeak_Edge_Class_Diagram
+
+title AgroLeak - Edge Computing\nClass Diagram
+
+top to bottom direction
+
+skinparam backgroundColor #FFFFFF
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam linetype ortho
+skinparam packageStyle rectangle
+skinparam classBackgroundColor #F4FAF5
+skinparam classBorderColor #285943
+skinparam packageBorderColor #285943
+skinparam packageBackgroundColor #FAFCFA
+skinparam arrowColor #285943
+skinparam defaultFontName Arial
+skinparam nodesep 45
+skinparam ranksep 55
+
+' ==========================================
+' PRESENTATION LAYER
+' ==========================================
+
+package "01. Presentation Layer" {
+
+    class EdgeAPI <<module>> {
+        - app: FastAPI
+        - max_file_size: int = 5242880
+        --
+        + home(): SystemInformation
+        + health(): SystemHealth
+        + telemetry_test(flow_in: float, flow_out: float): TelemetryReading
+        + analyze_capture(file: UploadFile): ImageAnalysisResponse
+        + detect_pests_endpoint(file: UploadFile): PestAnalysisResponse
+    }
+
+    class SystemInformation <<DTO>> {
+        + project: str
+        + component: str
+        + status: str
+    }
+
+    class SystemHealth <<DTO>> {
+        + status: str
+        + simulation: bool
+        + camera: str
+        + pest_detection: str
+        + backend: str
+    }
+}
+
+' ==========================================
+' APPLICATION LAYER
+' ==========================================
+
+package "02. Application Layer" {
+
+    class TelemetryService <<logical>> {
+        - device_id: str = "AGROLEAK-001"
+        - leak_threshold: float = 20.0
+        - minimum_flow: float = 0.05
+        --
+        + generate_telemetry(flow_in: float, flow_out: float): TelemetryReading
+        - calculate_water_loss(flow_in: float, flow_out: float): float
+        - detect_leak(water_loss: float): bool
+    }
+
+    class CameraService <<module>> {
+        - CAPTURES_DIR: Path
+        --
+        + save_capture(image_bytes: bytes): str
+    }
+
+    class PestDetectionService <<module>> {
+        + analyze_image(image_bytes: bytes): ImageAnalysisResult
+    }
+
+    class AIService <<module>> {
+        - MODEL_PATH: Path
+        - model_lock: Lock
+        --
+        + load_model(): YOLO
+        + detect_pests(image_bytes: bytes): PestAnalysisResult
+    }
+}
+
+' ==========================================
+' DOMAIN - TELEMETRY
+' ==========================================
+
+package "03. Telemetry Domain" {
+
+    class TelemetryReading <<DTO>> {
+        + device_id: str
+        + flow_in: float
+        + flow_out: float
+        + water_loss: float
+        + possible_leak: bool
+        + simulation: bool
+    }
+
+    class SensorReading <<DTO>> {
+        + deviceId: UUID
+        + sensorType: SensorType
+        + value: float
+        + unit: str
+    }
+
+    enum SensorType {
+        FLOW_IN
+        FLOW_OUT
+        PRESSURE
+        SOIL_MOISTURE
+    }
+}
+
+' ==========================================
+' DOMAIN - IMAGE ANALYSIS
+' ==========================================
+
+package "04. Image Analysis Domain" {
+
+    class ImageAnalysisResponse <<DTO>> {
+        + device_id: str
+        + source: str
+        + filename: str
+        + status: str
+        + analysis: ImageAnalysisResult
+    }
+
+    class ImageAnalysisResult <<DTO>> {
+        + width: int
+        + height: int
+        + green_percentage: float
+        + yellow_percentage: float
+        + analysis_type: str
+        + pest_detection: str
+    }
+
+    class PestAnalysisResponse <<DTO>> {
+        + device_id: str
+        + source: str
+        + filename: str
+        + status: str
+        + ai_analysis: PestAnalysisResult
+    }
+
+    class PestAnalysisResult <<DTO>> {
+        + model: str
+        + processing: str
+        + possible_affectation: bool
+        + total_detections: int
+        + detections: List<PestDetection>
+    }
+
+    class PestDetection <<ValueObject>> {
+        + class_id: int
+        + type: str
+        + confidence: float
+        + bounding_box: BoundingBox
+    }
+
+    class BoundingBox <<ValueObject>> {
+        + x_min: float
+        + y_min: float
+        + x_max: float
+        + y_max: float
+    }
+}
+
+' ==========================================
+' INFRASTRUCTURE LAYER
+' ==========================================
+
+package "05. Infrastructure Layer" {
+
+    class EdgeConfig <<module>> {
+        + APP_NAME: str
+        + APP_VERSION: str
+        + SIMULATION_MODE: bool
+        + CAMERA_URL: str
+        + BACKEND_URL: str
+        + LEAK_THRESHOLD: float
+        + CONFIRMATION_READINGS: int
+        + CAPTURES_DIR: str
+        + MODELS_DIR: str
+    }
+
+    class OpenCV <<Library>> {
+        + imdecode(buffer: ndarray, flags: int): ndarray
+        + cvtColor(image: ndarray, code: int): ndarray
+        + inRange(image: ndarray, lower: ndarray, upper: ndarray): ndarray
+        + countNonZero(mask: ndarray): int
+        + imwrite(path: str, image: ndarray): bool
+    }
+
+    class NumPy <<Library>> {
+        + frombuffer(buffer: bytes, dtype: Object): ndarray
+        + array(values: List): ndarray
+    }
+
+    class YOLO <<Library>> {
+        - model_path: str
+        - task: str
+        --
+        + predict(source: ndarray, imgsz: int, conf: float, device: str): Results[]
+    }
+
+    class Results <<ExternalType>> {
+        + boxes: Boxes
+        + names: Dictionary
+    }
+
+    class DetectionBox <<ExternalType>> {
+        + cls: Tensor
+        + conf: Tensor
+        + xyxy: Tensor
+    }
+
+    class ONNXModel <<ModelArtifact>> {
+        + filename: str = "agroleak_pest.onnx"
+        + architecture: str = "YOLOv8s"
+        + model_name: str = "SambaGuard"
+        + input_size: int = 640
+    }
+
+    class LocalCaptureStorage <<LogicalResource>> {
+        + directory: Path = "captures"
+        + format: str = "JPEG"
+    }
+
+    class Lock <<ExternalType>> {
+        + acquire(): bool
+        + release(): void
+    }
+
+    class FastAPI <<Framework>> {
+        + get(path: str): Callable
+        + post(path: str): Callable
+    }
+
+    class UploadFile <<ExternalType>> {
+        + filename: str
+        + content_type: str
+        --
+        + read(size: int): bytes
+    }
+}
+
+' ==========================================
+' CLOUD INTEGRATION
+' ==========================================
+
+package "06. Cloud Integration - Proposed Design" {
+
+    interface CloudGateway {
+        + authenticate(email: str, password: str): bool
+        + get_devices(): List
+        + send_reading(reading: SensorReading): bool
+        + get_latest_readings(device_id: UUID): List
+    }
+
+    class AgroLeakAPIClient <<Proposed>> {
+        - base_url: str
+        - access_token: str
+        - timeout: int = 90
+        --
+        + authenticate(email: str, password: str): bool
+        + get_devices(): List
+        + send_reading(reading: SensorReading): bool
+        + get_latest_readings(device_id: UUID): List
+        - request(method: str, path: str, payload: Dictionary): Response
+    }
+
+    class CloudTelemetryService <<Proposed>> {
+        - device_id: UUID
+        - sample_interval: int = 3
+        - sample_count: int = 3
+        --
+        + generate_samples(): List<SensorReading>
+        + publish_telemetry(readings: List<SensorReading>): bool
+        + verify_synchronization(): bool
+    }
+
+    class HTTPSession <<ExternalLibrary>> {
+        + headers: Dictionary
+        --
+        + request(method: str, url: str, timeout: int): Response
+    }
+
+    class RegisteredDevice <<DTO>> {
+        + id: UUID
+        + name: str
+        + deviceType: str
+        + location: str
+    }
+}
+
+' ==========================================
+' EXTERNAL SYSTEMS
+' ==========================================
+
+package "07. External Systems" {
+
+    class ESP32Camera <<Hardware>> {
+        - ip_address: str
+        - wifi_ssid: str
+        --
+        + capture_image(): JPEG
+        + health(): Dictionary
+    }
+
+    class ESP32FieldNode <<Hardware>> {
+        + flow_in: float
+        + flow_out: float
+        + soil_moisture: float
+        + pump_status: bool
+        + valve_status: bool
+        --
+        + read_sensors(): void
+        + detect_leak(): bool
+        + activate_alarm(): void
+        + stop_pump(): void
+        + close_valve(): void
+    }
+
+    class SpringBootBackend <<ExternalAPI>> {
+        + authenticate(): Response
+        + get_devices(): Response
+        + create_reading(): Response
+        + get_latest_readings(): Response
+    }
+
+    class PostgreSQL <<Database>> {
+        + store_readings(): void
+        + retrieve_readings(): List
+    }
+
+    class AgroLeakWeb <<ExternalClient>> {
+        + display_telemetry(): void
+        + display_alerts(): void
+    }
+
+    class AgroLeakMobile <<ExternalClient>> {
+        + display_telemetry(): void
+        + display_alerts(): void
+    }
+}
+
+' ==========================================
+' PRESENTATION RELATIONSHIPS
+' ==========================================
+
+EdgeAPI ..> FastAPI : REST framework
+EdgeAPI ..> UploadFile : receives
+EdgeAPI ..> SystemInformation : returns
+EdgeAPI ..> SystemHealth : returns
+
+EdgeAPI ..> TelemetryService : telemetry logic
+EdgeAPI ..> CameraService : stores capture
+EdgeAPI ..> PestDetectionService : color analysis
+EdgeAPI ..> AIService : inference
+
+EdgeAPI ..> ImageAnalysisResponse : returns
+EdgeAPI ..> PestAnalysisResponse : returns
+
+' ==========================================
+' APPLICATION RELATIONSHIPS
+' ==========================================
+
+TelemetryService ..> TelemetryReading : creates
+
+CameraService ..> OpenCV : decodes and saves
+CameraService ..> NumPy : byte conversion
+CameraService --> LocalCaptureStorage : saves JPEG
+
+PestDetectionService ..> OpenCV : HSV processing
+PestDetectionService ..> NumPy : image arrays
+PestDetectionService ..> ImageAnalysisResult : creates
+
+AIService ..> OpenCV : image decoding
+AIService ..> NumPy : byte conversion
+AIService "1" --> "0..1" YOLO : cached model
+AIService "1" --> "1" Lock : thread safety
+AIService ..> PestAnalysisResult : creates
+
+' ==========================================
+' DOMAIN RELATIONSHIPS
+' ==========================================
+
+ImageAnalysisResponse "1" *-- "1" ImageAnalysisResult : analysis
+
+PestAnalysisResponse "1" *-- "1" PestAnalysisResult : ai_analysis
+
+PestAnalysisResult "1" *-- "0..*" PestDetection : detections
+
+PestDetection "1" *-- "1" BoundingBox : coordinates
+
+SensorReading --> SensorType : type
+
+' ==========================================
+' AI MODEL RELATIONSHIPS
+' ==========================================
+
+YOLO --> ONNXModel : loads
+YOLO ..> Results : inference output
+Results "1" --> "0..*" DetectionBox : boxes
+
+AIService ..> Results : extracts detections
+
+' ==========================================
+' CLOUD RELATIONSHIPS
+' ==========================================
+
+CloudGateway <|.. AgroLeakAPIClient
+
+CloudTelemetryService --> CloudGateway : publishes
+
+CloudTelemetryService ..> SensorReading : generates
+
+AgroLeakAPIClient --> HTTPSession : HTTP requests
+
+AgroLeakAPIClient ..> RegisteredDevice : retrieves
+
+AgroLeakAPIClient ..> SpringBootBackend : HTTPS JSON
+
+AgroLeakAPIClient ..> EdgeConfig : planned configuration
+
+SpringBootBackend --> PostgreSQL : persists data
+
+AgroLeakWeb ..> SpringBootBackend : REST API
+
+AgroLeakMobile ..> SpringBootBackend : REST API
+
+' ==========================================
+' HARDWARE CONTEXT
+' ==========================================
+
+ESP32Camera ..> EdgeAPI : image upload via user
+
+ESP32FieldNode ..> TelemetryService : future sensor integration
+
+' ==========================================
+' TECHNICAL NOTES
+' ==========================================
+
+note right of AIService
+    Local inference:
+    - SambaGuard YOLOv8s
+    - ONNX model
+    - CPU processing
+    - Input size: 640
+    - Confidence threshold: 0.50
+    - Model cache: 1 instance
+end note
+
+note right of PestDetectionService
+    HSV color analysis.
+    Calculates green and yellow
+    pixel percentages.
+    Independent of YOLO inference.
+end note
+
+note right of TelemetryService
+    Logical extraction of the
+    telemetry_test function.
+
+    Water loss:
+    (flow_in - flow_out)
+    / flow_in * 100
+
+    Leak threshold: 20%.
+    Current input: simulated.
+end note
+
+note bottom of CloudTelemetryService
+    Proposed object-oriented design.
+    Local cloud_demo.py prototype.
+    Authentication and device query tested.
+    Complete synchronization pending verification.
+end note
+
+note bottom of EdgeConfig
+    Configuration constants defined
+    in config.py.
+    Not all constants are currently
+    consumed by the application.
+end note
+
+note bottom of ESP32Camera
+    Automatic camera-to-edge
+    communication is not implemented.
+    Current analysis uses uploaded images.
+end note
+
+legend bottom
+    |= Stereotype |= Meaning |
+    | module | Existing Python module |
+    | logical | Logical class abstraction |
+    | DTO | Data transfer structure |
+    | ValueObject | Domain value representation |
+    | Library | External dependency |
+    | Hardware | Physical component |
+    | Proposed | Planned integration |
+endlegend
+
+@enduml
+
